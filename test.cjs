@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(__dirname+'/newspaper.js','utf8');const scope={module:{exports:{}}};vm.runInNewContext(source,scope);const E=scope.module.exports;
+function fake(){const calls=[];const ctx={font:'',textAlign:'left',measureText(text){const size=Number(this.font.match(/([\d.]+)px/)?.[1]||10);return{width:[...text].reduce((n,c)=>n+(c.charCodeAt(0)>255?size:size*.55),0)}},fillText(text,x,y){calls.push({text,x,y,font:this.font})},drawImage(){},fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},setTransform(){}};const c={width:0,height:0,getContext:()=>ctx};return{c,ctx,calls};}
+for(const density of [4,6]){
+ const fakeImage='data:image/jpeg;base64,AAAA';const img=new Map([[fakeImage,{width:1600,height:1100}]]);
+ const list=Array.from({length:6},(_,i)=>({id:'a'+i,author:'기자'+i,category:'학교 소식',title:'가'.repeat(65),subtitle:'나'.repeat(100),body:String(i).repeat(1200),caption:'다'.repeat(100),color:'#28594c',image:fakeImage}));
+ let queue=list,page=1,text='';while(queue.length){assert.ok(page<40,'pagination must terminate');const f=fake();const result=E.newspaper(f.c,queue,{title:'신문',group:'모둠',date:'2026-11-27',page,perPage:density},img);assert.equal(f.c.width,1754);assert.equal(f.c.height,2480);const body=f.calls.filter(x=>x.font.startsWith('400 '+(density===4?24:24*.82)+'px'));text+=body.map(x=>x.text).join('');assert.ok(body.every(x=>x.y<2380),'body must stay inside printable area');queue=result.remaining;page++;}
+ for(let i=0;i<6;i++)assert.equal([...text].filter(c=>c===String(i)).length,1200,'all article characters preserved');console.log('PASS',density,'tiles:',page-1,'pages; all 7200 body characters preserved');
+}
+const f=fake();E.article(f.c,{title:'제목',author:'기자',category:'소식',body:'가'.repeat(1200),subtitle:'',color:'#28594c',caption:''},null);assert.equal(f.c.width,1400);assert.ok(f.calls.every(x=>x.y<f.c.height),'individual article canvas must include all text');
+new Function(fs.readFileSync(__dirname+'/app.js','utf8'));
+const index=fs.readFileSync(__dirname+'/index.html','utf8');for(const file of ['style.css','newspaper.js','app.js'])assert.ok(index.includes(file)&&fs.existsSync(__dirname+'/'+file));
+assert.ok(!/\bfetch\(|XMLHttpRequest|google\.script|localStorage|indexedDB/.test(fs.readFileSync(__dirname+'/app.js','utf8')),'static app must not depend on server APIs or a local database');
+console.log('PASS individual article sizing, client syntax, relative assets, no server/database dependency');
+const app=fs.readFileSync(__dirname+'/app.js','utf8');const high=app.match(/function highResolution\(record\)\{[^\n]+\}/)[0];
+let highCanvas,transform;const highScope={document:{createElement(){const x=fake();const old=x.ctx.setTransform;x.ctx.setTransform=(...v)=>{transform=v;};highCanvas=x.c;return x.c;}},PressEngine:E,images:new Map()};vm.runInNewContext(high+'\nthis.make=highResolution;',highScope);highScope.make({items:[{id:'h',title:'고해상도',author:'기자',category:'소식',body:'선명한 글자',image:'',color:'#28594c'}],options:{title:'신문',group:'모둠',date:'2026-11-27',perPage:4,page:1}});assert.equal(highCanvas.width,3508);assert.equal(highCanvas.height,4960);assert.deepEqual(transform,[2,0,0,2,0,0]);console.log('PASS 300dpi native text/line redraw transform and 3508×4960 output dimensions');
