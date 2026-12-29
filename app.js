@@ -14,16 +14,35 @@ function validate(a){if(!a.title)throw Error('기사 제목을 입력하세요.'
 function normalize(a,allowEmpty=false){if(!a||typeof a!=='object')throw Error('기사 파일 형식을 확인하세요.');const out={id:typeof a.id==='string'?a.id.slice(0,100):crypto.randomUUID()};for(const [f,n]of Object.entries({author:25,category:18,title:65,subtitle:100,body:1200,caption:100,color:7}))out[f]=String(a[f]||'').slice(0,n);out.color=/^#[a-f0-9]{6}$/i.test(out.color)?out.color:'#28594c';out.category=out.category||'자유 주제';out.image=String(a.image||'');if(out.image&&(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(out.image)||out.image.length>4500000))throw Error('이미지 형식이나 크기를 확인하세요.');if(!allowEmpty)validate(out);return out;}
 const newsKey='press.draft.v2';
 const restoreDraft=document.createElement('button');restoreDraft.type='button';restoreDraft.textContent='임시 기사 복구';
-const saveDraft=()=>{try{const a=readEditor();if(a.body||a.title||a.image){sessionStorage.setItem(newsKey,JSON.stringify(a));restoreDraft.hidden=false}}catch{toast('임시 저장 공간이 부족합니다. 기사 파일로 저장하세요.')}};
-restoreDraft.hidden=!sessionStorage.getItem(newsKey);
-restoreDraft.onclick=()=>{
- const a=JSON.parse(sessionStorage.getItem(newsKey)||'null');if(!a||!confirm('임시 기사로 입력칸을 바꿀까요? 현재 입력한 내용은 대체됩니다.'))return;
- for(const k of fields)$('#'+k).value=a[k]||'';
- imageData=a.image||'';markDirty();toast('임시 기사를 복구했어요. 제목과 사진을 확인하세요.');
+let draftTimer;
+function saveDraft(){
+ clearTimeout(draftTimer);draftTimer=null;
+ try {
+   const a=readEditor();
+   if(a.body||a.title||a.image){
+     sessionStorage.setItem(newsKey,JSON.stringify(a));
+     restoreDraft.hidden=false;
+   }else{
+     sessionStorage.removeItem(newsKey);
+     restoreDraft.hidden=true;
+   }
+ }catch{toast('브라우저에 임시 저장할 수 없습니다. 기사 파일로 저장하세요.')}
+}
+try{restoreDraft.hidden=!sessionStorage.getItem(newsKey)}catch{restoreDraft.hidden=true}
+restoreDraft.onclick=async()=>{
+ try{
+   const saved=JSON.parse(sessionStorage.getItem(newsKey)||'null');
+   if(!saved||!confirm('임시 기사로 입력칸을 바꿀까요? 모둠에 연결된 상태라면 복구한 기사도 공유될 수 있어요.'))return;
+   const a=normalize(saved,true);
+   await loadImage(a.image);
+   fill({...a,id:editorId});markDirty();
+   toast('임시 기사를 복구했어요. 제목과 사진을 확인하세요.');
+ }catch{toast('임시 기사를 읽지 못했습니다. 저장한 기사 파일을 열어 주세요.')}
 };
+window.addEventListener('pagehide',()=>{if(draftTimer)saveDraft()});
 $('#exportArticle').after(restoreDraft);
 window.addEventListener('offline',()=>{saveDraft();toast('연결이 끊겼습니다. 기사 파일로 저장한 뒤 다시 연결하세요.')});
-function markDirty(){saveDraft();dirty=true;$('#counter').textContent=$('#body').value.length+' / 1,200자';scheduleRender();if(typeof queueOwnUpdate==='function')queueOwnUpdate();}
+function markDirty(){clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,400);dirty=true;$('#counter').textContent=$('#body').value.length+' / 1,200자';scheduleRender();if(typeof queueOwnUpdate==='function')queueOwnUpdate();}
 fields.forEach(f=>$('#'+f).addEventListener('input',markDirty));
 ['paperTitle','groupName','issueDate','density'].forEach(id=>$('#'+id).addEventListener('input',()=>{dirty=true;scheduleRender();}));
 function scheduleRender(){clearTimeout(window.renderTimer);window.renderTimer=setTimeout(()=>render().catch(e=>toast(e.message)),200);}
